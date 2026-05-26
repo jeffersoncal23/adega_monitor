@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+
+{% set active_page = "config" %}
+
+{% block title %}Configurações | Adega Monitor{% endblock %}
+{% block page_title %}Configurações{% endblock %}
+
+{% block content %}
+<div class="grid">
+  <section class="card">
+    <div class="card-header">
+      <div>
+        <h2>Coleta de dados</h2>
+        <p class="muted">Defina de quanto em quanto tempo o sensor registra uma nova leitura.</p>
+      </div>
+    </div>
+
+    <form method="post" action="/config" class="form-grid">
+      <div>
+        <label for="intervalo_segundos">Intervalo de leitura em segundos</label>
+        <input
+          id="intervalo_segundos"
+          type="number"
+          name="intervalo_segundos"
+          min="5"
+          value="{{ config['intervalo_segundos'] }}"
+          required
+        >
+      </div>
+      <button type="submit">Salvar configuração</button>
+    </form>
+  </section>
+
+  <section class="card danger-zone">
+    <div class="card-header">
+      <div>
+        <h2>Histórico de leituras</h2>
+        <p class="muted">Apague todas as medições salvas no banco local. Essa ação não altera a configuração do sensor.</p>
+      </div>
+    </div>
+
+    <form method="post" action="/config/resetar-historico" onsubmit="return confirm('Tem certeza que deseja apagar todo o histórico?');">
+      <button type="submit" class="danger-button">Resetar histórico</button>
+    </form>
+  </section>
+</div>
+{% endblock %}

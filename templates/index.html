@@ -1,0 +1,343 @@
+{% extends "base.html" %}
+
+{% set active_page = "dashboard" %}
+
+{% block title %}Dashboard | Adega Monitor{% endblock %}
+{% block page_title %}Adega Monitor{% endblock %}
+
+{% block content %}
+<div class="grid dashboard-grid">
+  <section class="card">
+    <div class="card-header">
+      <div>
+        <h2>Leitura atual</h2>
+        <p class="muted">Condições medidas pelo sensor da adega. Min / Med / Max referem-se ao período filtrado no gráfico.</p>
+      </div>
+    </div>
+
+    <div class="metricas">
+      <div class="metrica temp">
+        <div class="label">Temperatura</div>
+        <div class="valor temp">{% if leitura %}{{ "%.2f"|format(leitura["temperatura"]) }}°C{% else %}--{% endif %}</div>
+        <div class="metrica-period-stats" aria-live="polite">
+          <span class="metrica-period-label muted">No período</span>
+          <div class="metrica-period-row">
+            <span class="metrica-period-item">Min <strong id="card-temp-min" class="metrica-period-val temp">--</strong></span>
+            <span class="metrica-period-sep" aria-hidden="true">·</span>
+            <span class="metrica-period-item">Med <strong id="card-temp-med" class="metrica-period-val temp">--</strong></span>
+            <span class="metrica-period-sep" aria-hidden="true">·</span>
+            <span class="metrica-period-item">Max <strong id="card-temp-max" class="metrica-period-val temp">--</strong></span>
+          </div>
+          <span class="metrica-period-unit muted">°C</span>
+        </div>
+      </div>
+
+      <div class="metrica humidity">
+        <div class="label">Umidade</div>
+        <div class="valor humidity">{% if leitura %}{{ "%.2f"|format(leitura["umidade"]) }}%{% else %}--{% endif %}</div>
+        <div class="metrica-period-stats" aria-live="polite">
+          <span class="metrica-period-label muted">No período</span>
+          <div class="metrica-period-row">
+            <span class="metrica-period-item">Min <strong id="card-humidity-min" class="metrica-period-val humidity">--</strong></span>
+            <span class="metrica-period-sep" aria-hidden="true">·</span>
+            <span class="metrica-period-item">Med <strong id="card-humidity-med" class="metrica-period-val humidity">--</strong></span>
+            <span class="metrica-period-sep" aria-hidden="true">·</span>
+            <span class="metrica-period-item">Max <strong id="card-humidity-max" class="metrica-period-val humidity">--</strong></span>
+          </div>
+          <span class="metrica-period-unit muted">%</span>
+        </div>
+      </div>
+    </div>
+
+    {% if leitura %}
+      <p class="muted" style="margin: 18px 0 0;">Última leitura: {{ leitura["criado_em"]|utc_menos_3 }} (UTC-3)</p>
+    {% else %}
+      <p class="muted" style="margin: 18px 0 0;">Nenhuma leitura registrada ainda.</p>
+    {% endif %}
+  </section>
+
+  <section class="card">
+    <div class="card-header">
+
+    </div>
+
+    <details class="filter-panel">
+      <summary>
+        Filtros do período
+        <span id="filter-hint" class="filter-hint">Últimas 72 horas (UTC-3)</span>
+      </summary>
+
+      <div class="filtros-quick" role="group" aria-label="Filtros rápidos por horas">
+        <button type="button" class="button-secondary quick-filter-btn" data-horas="48" onclick="filtrarRapido(48)">48 h</button>
+        <button type="button" class="button-secondary quick-filter-btn" data-horas="24" onclick="filtrarRapido(24)">24 h</button>
+        <button type="button" class="button-secondary quick-filter-btn" data-horas="12" onclick="filtrarRapido(12)">12 h</button>
+        <button type="button" class="button-secondary quick-filter-btn" data-horas="6" onclick="filtrarRapido(6)">6 h</button>
+      </div>
+
+      <div class="filtros">
+        <div>
+          <label for="inicio">Início</label>
+          <input type="datetime-local" id="inicio">
+        </div>
+
+        <div>
+          <label for="fim">Fim</label>
+          <input type="datetime-local" id="fim">
+        </div>
+
+        <button type="button" onclick="marcarBotaoRapidoAtivo(undefined); carregarGrafico()">Filtrar</button>
+      </div>
+    </details>
+
+    <div class="chart-wrap">
+      <canvas id="grafico"></canvas>
+    </div>
+  </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let chart = null;
+const UTC_MENOS_3_OFFSET_HORAS = -3;
+
+function deslocarParaUTCMenos3(data) {
+  return new Date(data.getTime() + UTC_MENOS_3_OFFSET_HORAS * 60 * 60 * 1000);
+}
+
+function formatarDataUTCMenos3(data) {
+  return deslocarParaUTCMenos3(data).toISOString().slice(0, 16);
+}
+
+function atualizarDicaPeriodo(horas) {
+  const el = document.getElementById("filter-hint");
+  if (!el) return;
+  el.textContent = `Últimas ${horas} horas (UTC-3)`;
+}
+
+function aplicarFiltroPorHoras(horas) {
+  const fim = new Date();
+  const inicio = new Date(fim.getTime() - horas * 60 * 60 * 1000);
+
+  document.getElementById("inicio").value = formatarDataUTCMenos3(inicio);
+  document.getElementById("fim").value = formatarDataUTCMenos3(fim);
+  atualizarDicaPeriodo(horas);
+}
+
+function aplicarFiltroPadrao() {
+  aplicarFiltroPorHoras(72);
+}
+
+function marcarBotaoRapidoAtivo(horas) {
+  document.querySelectorAll(".quick-filter-btn").forEach(btn => {
+    const h = Number(btn.dataset.horas);
+    const ativo = typeof horas === "number" && Number.isFinite(horas) && h === horas;
+    btn.classList.toggle("quick-filter-active", ativo);
+  });
+}
+
+function filtrarRapido(horas) {
+  aplicarFiltroPorHoras(horas);
+  marcarBotaoRapidoAtivo(horas);
+  carregarGrafico();
+}
+
+function converterFiltroParaUTC(valor) {
+  if (!valor) return "";
+
+  const [data, hora] = valor.split("T");
+  const [ano, mes, dia] = data.split("-").map(Number);
+  const [horas, minutos] = hora.split(":").map(Number);
+  const utc = new Date(Date.UTC(
+    ano,
+    mes - 1,
+    dia,
+    horas - UTC_MENOS_3_OFFSET_HORAS,
+    minutos
+  ));
+
+  return utc.toISOString().slice(0, 19).replace("T", " ");
+}
+
+function formatarRotuloGrafico(valor) {
+  const dataUTCMenos3 = deslocarParaUTCMenos3(new Date(`${valor.replace(" ", "T")}Z`));
+  const dia = String(dataUTCMenos3.getUTCDate()).padStart(2, "0");
+  const mes = String(dataUTCMenos3.getUTCMonth() + 1).padStart(2, "0");
+  const ano = dataUTCMenos3.getUTCFullYear();
+  const horas = String(dataUTCMenos3.getUTCHours()).padStart(2, "0");
+  const minutos = String(dataUTCMenos3.getUTCMinutes()).padStart(2, "0");
+  const segundos = String(dataUTCMenos3.getUTCSeconds()).padStart(2, "0");
+
+  return `${dia}/${mes}/${ano} ${horas}:${minutos}:${segundos}`;
+}
+
+function formatarNumeroPeriodo(n) {
+  if (n === null || n === undefined || Number.isNaN(n)) return "--";
+  return Number(n).toFixed(2);
+}
+
+function calcularEstatisticasPeriodo(dados) {
+  if (!Array.isArray(dados) || dados.length === 0) return null;
+
+  const temps = dados.map(x => Number(x.temperatura)).filter(v => Number.isFinite(v));
+  const hums = dados.map(x => Number(x.umidade)).filter(v => Number.isFinite(v));
+
+  if (temps.length === 0 && hums.length === 0) return null;
+
+  const sum = arr => arr.reduce((a, b) => a + b, 0);
+
+  return {
+    minTemp: temps.length ? Math.min(...temps) : null,
+    maxTemp: temps.length ? Math.max(...temps) : null,
+    meanTemp: temps.length ? sum(temps) / temps.length : null,
+    minHumidity: hums.length ? Math.min(...hums) : null,
+    maxHumidity: hums.length ? Math.max(...hums) : null,
+    meanHumidity: hums.length ? sum(hums) / hums.length : null
+  };
+}
+
+function atualizarEstatisticasPeriodo(dados) {
+  const stats = calcularEstatisticasPeriodo(dados);
+
+  const setTxt = (id, val) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = formatarNumeroPeriodo(val);
+  };
+
+  if (!stats) {
+    ["card-temp-min", "card-temp-med", "card-temp-max", "card-humidity-min", "card-humidity-med", "card-humidity-max"].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = "--";
+    });
+    return;
+  }
+
+  setTxt("card-temp-min", stats.minTemp);
+  setTxt("card-temp-med", stats.meanTemp);
+  setTxt("card-temp-max", stats.maxTemp);
+  setTxt("card-humidity-min", stats.minHumidity);
+  setTxt("card-humidity-med", stats.meanHumidity);
+  setTxt("card-humidity-max", stats.maxHumidity);
+}
+
+async function carregarGrafico() {
+  const inicio = document.getElementById("inicio").value;
+  const fim = document.getElementById("fim").value;
+
+  const url = new URL("/api/leituras", window.location.origin);
+  if (inicio) url.searchParams.set("inicio", converterFiltroParaUTC(inicio));
+  if (fim) url.searchParams.set("fim", converterFiltroParaUTC(fim));
+
+  const resp = await fetch(url);
+  const dadosBrutos = await resp.json();
+  const dados = Array.isArray(dadosBrutos) ? dadosBrutos : [];
+
+  atualizarEstatisticasPeriodo(dados);
+
+  const labels = dados.map(x => formatarRotuloGrafico(x.criado_em));
+  const temperaturas = dados.map(x => x.temperatura);
+  const umidades = dados.map(x => x.umidade);
+
+  const ctx = document.getElementById("grafico");
+
+  if (chart) {
+    chart.destroy();
+  }
+
+  chart = new Chart(ctx, {
+    type: "line",
+    data: {
+      labels,
+      datasets: [
+        {
+          label: "Temperatura °C",
+          data: temperaturas,
+          yAxisID: "temperatura",
+          borderColor: "#d97706",
+          backgroundColor: "rgba(217, 119, 6, 0.12)",
+          pointRadius: 2,
+          pointHoverRadius: 5,
+          borderWidth: 3,
+          tension: 0.35
+        },
+        {
+          label: "Umidade %",
+          data: umidades,
+          yAxisID: "umidade",
+          borderColor: "#2563eb",
+          backgroundColor: "rgba(37, 99, 235, 0.12)",
+          pointRadius: 2,
+          pointHoverRadius: 5,
+          borderWidth: 3,
+          tension: 0.35
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      interaction: {
+        mode: "index",
+        intersect: false
+      },
+      maintainAspectRatio: false,
+      plugins: {
+        legend: {
+          labels: {
+            usePointStyle: true,
+            boxWidth: 8,
+            font: {
+              weight: "700"
+            }
+          }
+        }
+      },
+      scales: {
+        x: {
+          grid: {
+            color: "rgba(104, 115, 134, 0.12)"
+          },
+          ticks: {
+            maxTicksLimit: 6
+          }
+        },
+        temperatura: {
+          type: "linear",
+          position: "left",
+          min: 8,
+          max: 30,
+          title: {
+            display: true,
+            text: "Temperatura (°C)"
+          },
+          grid: {
+            color: "rgba(217, 119, 6, 0.1)"
+          },
+          ticks: {
+            callback: value => `${value}°C`
+          }
+        },
+        umidade: {
+          type: "linear",
+          position: "right",
+          min: 0,
+          max: 100,
+          title: {
+            display: true,
+            text: "Umidade (%)"
+          },
+          grid: {
+            drawOnChartArea: false
+          },
+          ticks: {
+            callback: value => `${value}%`
+          }
+        }
+      }
+    }
+  });
+}
+
+aplicarFiltroPadrao();
+carregarGrafico();
+</script>
+{% endblock %}
